@@ -1,0 +1,28 @@
+
+> payflow@1.0.0 test
+> node server/test_workflows.js
+
+Test server running on http://127.0.0.1:53470
+
+  ✓ 1. Register new business owner
+  ✓ 1b. Login with registered credentials
+  ✓ 2. Create customer
+  ✓ 3. Add payment record
+  ✓ 4. Record partial payment
+  ✓ 5. Complete full payment -> Paid
+  ✓ 6. Create & filter overdue payment
+  ✓ 7. Create reminder & run local simulation
+  ✓ 8. Create new order
+  ✓ 9. Update order status to Shipped
+  ✓ 10. Create booking
+  ✓ 11. Prevent conflicting double-booking (409)
+  ✓ 12. Reschedule appointment
+  ✓ 13. Generate invoice
+  ✓ 14. Download invoice PDF
+  ✓ 15. View analytics & PAYFLOW AI query
+  ✓ 16. Export CSV (payments & orders)
+  ✓ 17. Role-based permissions (Staff receives 403 on admin endpoints)
+  ✓ 18. Demo business auto-seeded with 12 customers, 20 payments, 15 orders, 12 bookings
+  ✓ 19. All 12 HTML pages & responsive CSS served with HTTP 200
+
+ALL 20 WORKFLOW TESTS PASSED!

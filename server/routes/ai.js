@@ -5,12 +5,11 @@ const { answerBusinessQuery } = require('../services/aiService');
 
 const router = express.Router();
 
-// POST /api/ai/ask
-router.post('/ask', requireAuth, (req, res) => {
+router.post('/ask', requireAuth, async (req, res) => {
   try {
     const { question } = req.body;
     const db = getDb();
-    const result = answerBusinessQuery(db, req.business.id, question, req.business.currency || 'USD');
+    const result = await answerBusinessQuery(db, req.business.id, question, req.business.currency || 'USD');
     res.json(result);
   } catch (err) {
     console.error('AI assistant error:', err);

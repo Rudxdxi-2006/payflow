@@ -7,39 +7,55 @@ const router = express.Router();
 
 const BOOKING_STATUSES = ['Requested', 'Confirmed', 'Upcoming', 'Completed', 'Cancelled', 'No-show'];
 
-function hasBookingConflict(db, businessId, bookingDate, startTime, endTime, staffId, excludeBookingId = null) {
-  // Overlap condition: existing.start_time < newEnd AND existing.end_time > newStart
-  // Check for same staff member if staffId is provided; otherwise check any overlapping booking in the business.
-  const rows = db.prepare(`
+async function hasBookingConflict(db, businessId, bookingDate, startTime, endTime, staffId, excludeBookingId = null) {
+  let sql = `
     SELECT id, start_time, end_time, staff_name, service_name
     FROM bookings
     WHERE business_id = ?
       AND booking_date = ?
       AND status NOT IN ('Cancelled', 'No-show')
-      AND (? IS NULL OR id != ?)
-      AND (? IS NULL OR staff_id = ? OR staff_id IS NULL)
       AND start_time < ?
       AND end_time > ?
-  `).all(businessId, bookingDate, excludeBookingId, excludeBookingId, staffId || null, staffId || null, endTime, startTime);
+  `;
+  const params = [businessId, bookingDate, endTime, startTime];
 
+  if (excludeBookingId !== null && excludeBookingId !== undefined) {
+    sql += ' AND id != ?';
+    params.push(excludeBookingId);
+  }
+  if (staffId) {
+    sql += ' AND (staff_id = ? OR staff_id IS NULL)';
+    params.push(staffId);
+  }
+
+  const rows = await db.prepare(sql).all(...params);
   return rows[0] || null;
 }
 
-// GET /api/bookings
-router.get('/', requireAuth, (req, res) => {
+router.get('/', requireAuth, async (req, res) => {
   try {
     const db = getDb();
-    const { status = '', date = '' } = req.query;
-    const bookings = db.prepare(`
+    const status = (req.query.status || '').trim();
+    const date = (req.query.date || '').trim();
+
+    let sql = `
       SELECT b.*, c.name AS customer_name, c.phone AS customer_phone, c.email AS customer_email
       FROM bookings b
       JOIN customers c ON b.customer_id = c.id
       WHERE b.business_id = ?
-        AND (? = '' OR b.status = ?)
-        AND (? = '' OR b.booking_date = ?)
-      ORDER BY b.booking_date ASC, b.start_time ASC
-    `).all(req.business.id, status, status, date, date);
+    `;
+    const params = [req.business.id];
+    if (status) {
+      sql += ' AND b.status = ?';
+      params.push(status);
+    }
+    if (date) {
+      sql += ' AND b.booking_date = ?';
+      params.push(date);
+    }
+    sql += ' ORDER BY b.booking_date ASC, b.start_time ASC';
 
+    const bookings = await db.prepare(sql).all(...params);
     res.json({ bookings });
   } catch (err) {
     console.error('List bookings error:', err);
@@ -47,8 +63,7 @@ router.get('/', requireAuth, (req, res) => {
   }
 });
 
-// POST /api/bookings
-router.post('/', requireAuth, (req, res) => {
+router.post('/', requireAuth, async (req, res) => {
   try {
     const {
       customer_id,
@@ -71,13 +86,13 @@ router.post('/', requireAuth, (req, res) => {
     }
 
     const db = getDb();
-    const customer = db.prepare('SELECT id, name FROM customers WHERE id = ? AND business_id = ?').get(customer_id, req.business.id);
+    const customer = await db.prepare('SELECT id, name FROM customers WHERE id = ? AND business_id = ?').get(customer_id, req.business.id);
     if (!customer) return res.status(404).json({ error: 'Customer not found.' });
 
     const dur = Math.max(15, Number(duration_minutes) || 60);
     const end_time = addMinutesToTime(start_time, dur);
 
-    const conflict = hasBookingConflict(db, req.business.id, booking_date, start_time, end_time, staff_id);
+    const conflict = await hasBookingConflict(db, req.business.id, booking_date, start_time, end_time, staff_id);
     if (conflict) {
       return res.status(409).json({
         error: `Double booking prevented: Conflicts with "${conflict.service_name}" (${conflict.start_time} - ${conflict.end_time})${conflict.staff_name ? ` for ${conflict.staff_name}` : ''}.`
@@ -86,18 +101,18 @@ router.post('/', requireAuth, (req, res) => {
 
     let resolvedStaffName = staff_name;
     if (staff_id && !resolvedStaffName) {
-      const st = db.prepare('SELECT name FROM users WHERE id = ? AND business_id = ?').get(staff_id, req.business.id);
+      const st = await db.prepare('SELECT name FROM users WHERE id = ? AND business_id = ?').get(staff_id, req.business.id);
       if (st) resolvedStaffName = st.name;
     }
 
-    const result = db.prepare(`
+    const result = await db.prepare(`
       INSERT INTO bookings (business_id, customer_id, service_id, service_name, staff_id, staff_name, booking_date, start_time, end_time, duration_minutes, status, notes, is_demo)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
     `).run(req.business.id, customer.id, service_id, service_name, staff_id || null, resolvedStaffName, booking_date, start_time, end_time, dur, status, notes);
 
-    const created = db.prepare('SELECT * FROM bookings WHERE id = ?').get(result.lastInsertRowid);
-    logAudit(req.business.id, req.user.id, req.user.name, 'CREATE', 'booking', created.id, `Booked ${service_name} on ${booking_date} ${start_time}`);
-    createNotification(req.business.id, 'New Booking Created', `${customer.name} booked ${service_name} on ${booking_date} at ${start_time}.`, 'success', '/bookings.html');
+    const created = await db.prepare('SELECT * FROM bookings WHERE id = ?').get(result.lastInsertRowid);
+    await logAudit(req.business.id, req.user.id, req.user.name, 'CREATE', 'booking', created.id, `Booked ${service_name} on ${booking_date} ${start_time}`);
+    await createNotification(req.business.id, 'New Booking Created', `${customer.name} booked ${service_name} on ${booking_date} at ${start_time}.`, 'success', '/bookings.html');
 
     res.status(201).json({ booking: created });
   } catch (err) {
@@ -106,11 +121,10 @@ router.post('/', requireAuth, (req, res) => {
   }
 });
 
-// PUT /api/bookings/:id (reschedule / update)
-router.put('/:id', requireAuth, (req, res) => {
+router.put('/:id', requireAuth, async (req, res) => {
   try {
     const db = getDb();
-    const existing = db.prepare('SELECT * FROM bookings WHERE id = ? AND business_id = ?').get(req.params.id, req.business.id);
+    const existing = await db.prepare('SELECT * FROM bookings WHERE id = ? AND business_id = ?').get(req.params.id, req.business.id);
     if (!existing) return res.status(404).json({ error: 'Booking not found.' });
 
     const booking_date = req.body.booking_date || existing.booking_date;
@@ -125,7 +139,7 @@ router.put('/:id', requireAuth, (req, res) => {
     }
 
     if (!['Cancelled', 'No-show'].includes(status)) {
-      const conflict = hasBookingConflict(db, req.business.id, booking_date, start_time, end_time, staff_id, existing.id);
+      const conflict = await hasBookingConflict(db, req.business.id, booking_date, start_time, end_time, staff_id, existing.id);
       if (conflict) {
         return res.status(409).json({
           error: `Reschedule conflict: Overlaps with "${conflict.service_name}" (${conflict.start_time} - ${conflict.end_time}).`
@@ -133,7 +147,7 @@ router.put('/:id', requireAuth, (req, res) => {
       }
     }
 
-    db.prepare(`
+    await db.prepare(`
       UPDATE bookings
       SET booking_date = ?, start_time = ?, end_time = ?, duration_minutes = ?, staff_id = ?, staff_name = ?, status = ?, notes = ?
       WHERE id = ? AND business_id = ?
@@ -150,10 +164,10 @@ router.put('/:id', requireAuth, (req, res) => {
       req.business.id
     );
 
-    const updated = db.prepare('SELECT * FROM bookings WHERE id = ?').get(existing.id);
-    logAudit(req.business.id, req.user.id, req.user.name, 'UPDATE', 'booking', existing.id, `Updated booking #${existing.id} (${booking_date} ${start_time}, ${status})`);
+    const updated = await db.prepare('SELECT * FROM bookings WHERE id = ?').get(existing.id);
+    await logAudit(req.business.id, req.user.id, req.user.name, 'UPDATE', 'booking', existing.id, `Updated booking #${existing.id} (${booking_date} ${start_time}, ${status})`);
     if (status === 'Cancelled') {
-      createNotification(req.business.id, 'Booking Cancelled', `Booking for ${existing.service_name} on ${booking_date} was cancelled.`, 'warning', '/bookings.html');
+      await createNotification(req.business.id, 'Booking Cancelled', `Booking for ${existing.service_name} on ${booking_date} was cancelled.`, 'warning', '/bookings.html');
     }
 
     res.json({ booking: updated });
@@ -163,11 +177,10 @@ router.put('/:id', requireAuth, (req, res) => {
   }
 });
 
-// DELETE /api/bookings/:id
-router.delete('/:id', requireAuth, (req, res) => {
+router.delete('/:id', requireAuth, async (req, res) => {
   try {
     const db = getDb();
-    const resDel = db.prepare('DELETE FROM bookings WHERE id = ? AND business_id = ?').run(req.params.id, req.business.id);
+    const resDel = await db.prepare('DELETE FROM bookings WHERE id = ? AND business_id = ?').run(req.params.id, req.business.id);
     if (resDel.changes === 0) return res.status(404).json({ error: 'Booking not found.' });
     res.json({ message: 'Booking deleted.' });
   } catch (err) {

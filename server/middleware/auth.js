@@ -1,33 +1,37 @@
 const { getDb } = require('../database');
 
-function requireAuth(req, res, next) {
-  if (!req.session || !req.session.userId) {
-    return res.status(401).json({ error: 'Authentication required. Please log in.' });
+async function requireAuth(req, res, next) {
+  try {
+    if (!req.session || !req.session.userId) {
+      return res.status(401).json({ error: 'Authentication required. Please log in.' });
+    }
+
+    const db = getDb();
+    const user = await db.prepare(`
+      SELECT id, business_id, name, email, role, phone, status, created_at
+      FROM users
+      WHERE id = ?
+    `).get(req.session.userId);
+
+    if (!user || user.status !== 'active') {
+      req.session.destroy(() => {});
+      return res.status(401).json({ error: 'Session invalid or account inactive.' });
+    }
+
+    const business = await db.prepare(`
+      SELECT * FROM businesses WHERE id = ?
+    `).get(user.business_id);
+
+    if (!business) {
+      return res.status(401).json({ error: 'Associated business not found.' });
+    }
+
+    req.user = user;
+    req.business = business;
+    next();
+  } catch (err) {
+    next(err);
   }
-
-  const db = getDb();
-  const user = db.prepare(`
-    SELECT id, business_id, name, email, role, phone, status, created_at
-    FROM users
-    WHERE id = ?
-  `).get(req.session.userId);
-
-  if (!user || user.status !== 'active') {
-    req.session.destroy(() => {});
-    return res.status(401).json({ error: 'Session invalid or account inactive.' });
-  }
-
-  const business = db.prepare(`
-    SELECT * FROM businesses WHERE id = ?
-  `).get(user.business_id);
-
-  if (!business) {
-    return res.status(401).json({ error: 'Associated business not found.' });
-  }
-
-  req.user = user;
-  req.business = business;
-  next();
 }
 
 function requireRole(...allowedRoles) {

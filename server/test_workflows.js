@@ -300,6 +300,19 @@ async function runTests() {
       assert.strictEqual(dash.data.stats.totalOrders, 15);
     });
 
+    // 19. All HTML pages & responsive CSS served cleanly
+    await check('19. All 12 HTML pages & responsive CSS served with HTTP 200', async () => {
+      const pages = [
+        '/', '/login.html', '/register.html', '/dashboard.html', '/payments.html',
+        '/reminders.html', '/orders.html', '/bookings.html', '/customers.html',
+        '/invoices.html', '/analytics.html', '/settings.html', '/css/responsive.css'
+      ];
+      for (const p of pages) {
+        const res = await fetch(`${baseUrl}${p}`);
+        assert.strictEqual(res.status, 200, `Expected 200 for ${p}, got ${res.status}`);
+      }
+    });
+
     console.log(`\nALL ${passed.length} WORKFLOW TESTS PASSED!`);
   } finally {
     server.close();

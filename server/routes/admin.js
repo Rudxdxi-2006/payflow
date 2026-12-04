@@ -6,14 +6,13 @@ const { getIntegrationStatus } = require('../services/helpers');
 
 const router = express.Router();
 
-// GET /api/admin/overview
-router.get('/overview', requireAuth, (req, res) => {
+router.get('/overview', requireAuth, async (req, res) => {
   try {
     const db = getDb();
-    const products = db.prepare('SELECT * FROM products WHERE business_id = ? ORDER BY type, name').all(req.business.id);
-    const staff = db.prepare('SELECT id, name, email, role, phone, status, created_at FROM users WHERE business_id = ? ORDER BY role, name').all(req.business.id);
+    const products = await db.prepare('SELECT * FROM products WHERE business_id = ? ORDER BY type, name').all(req.business.id);
+    const staff = await db.prepare('SELECT id, name, email, role, phone, status, created_at FROM users WHERE business_id = ? ORDER BY role, name').all(req.business.id);
     const auditLogs = ['Owner', 'Manager'].includes(req.user.role)
-      ? db.prepare('SELECT * FROM audit_logs WHERE business_id = ? ORDER BY id DESC LIMIT 40').all(req.business.id)
+      ? await db.prepare('SELECT * FROM audit_logs WHERE business_id = ? ORDER BY id DESC LIMIT 40').all(req.business.id)
       : [];
 
     res.json({
@@ -28,8 +27,7 @@ router.get('/overview', requireAuth, (req, res) => {
   }
 });
 
-// PUT /api/admin/business (Owner or Manager only)
-router.put('/business', requireAuth, requireRole('Owner', 'Manager'), (req, res) => {
+router.put('/business', requireAuth, requireRole('Owner', 'Manager'), async (req, res) => {
   try {
     const {
       name,
@@ -46,7 +44,7 @@ router.put('/business', requireAuth, requireRole('Owner', 'Manager'), (req, res)
     } = req.body;
 
     const db = getDb();
-    db.prepare(`
+    await db.prepare(`
       UPDATE businesses
       SET name = ?, category = ?, contact_number = ?, email = ?, address = ?, currency = ?, tax_rate = ?, booking_start_hour = ?, booking_end_hour = ?, reminder_preferences = ?, notification_settings = ?
       WHERE id = ?
@@ -65,16 +63,15 @@ router.put('/business', requireAuth, requireRole('Owner', 'Manager'), (req, res)
       req.business.id
     );
 
-    const updated = db.prepare('SELECT * FROM businesses WHERE id = ?').get(req.business.id);
-    logAudit(req.business.id, req.user.id, req.user.name, 'UPDATE_BUSINESS', 'business', req.business.id, 'Updated business settings');
+    const updated = await db.prepare('SELECT * FROM businesses WHERE id = ?').get(req.business.id);
+    await logAudit(req.business.id, req.user.id, req.user.name, 'UPDATE_BUSINESS', 'business', req.business.id, 'Updated business settings');
     res.json({ business: updated });
   } catch (err) {
     res.status(500).json({ error: 'Failed to update business settings.' });
   }
 });
 
-// POST /api/admin/employees (Owner or Manager only)
-router.post('/employees', requireAuth, requireRole('Owner', 'Manager'), (req, res) => {
+router.post('/employees', requireAuth, requireRole('Owner', 'Manager'), async (req, res) => {
   try {
     const { name, email, password, role = 'Staff', phone = '' } = req.body;
     if (!name || !email || !password) {
@@ -89,28 +86,27 @@ router.post('/employees', requireAuth, requireRole('Owner', 'Manager'), (req, re
 
     const db = getDb();
     const normalizedEmail = String(email).trim().toLowerCase();
-    const exists = db.prepare('SELECT id FROM users WHERE email = ?').get(normalizedEmail);
+    const exists = await db.prepare('SELECT id FROM users WHERE email = ?').get(normalizedEmail);
     if (exists) return res.status(409).json({ error: 'Email already in use.' });
 
     const hash = bcrypt.hashSync(password, 10);
-    const result = db.prepare(`
+    const result = await db.prepare(`
       INSERT INTO users (business_id, name, email, password_hash, role, phone, status)
       VALUES (?, ?, ?, ?, ?, ?, 'active')
     `).run(req.business.id, String(name).trim(), normalizedEmail, hash, role, phone);
 
-    const created = db.prepare('SELECT id, name, email, role, phone, status, created_at FROM users WHERE id = ?').get(result.lastInsertRowid);
-    logAudit(req.business.id, req.user.id, req.user.name, 'ADD_EMPLOYEE', 'user', created.id, `Added ${created.name} (${role})`);
+    const created = await db.prepare('SELECT id, name, email, role, phone, status, created_at FROM users WHERE id = ?').get(result.lastInsertRowid);
+    await logAudit(req.business.id, req.user.id, req.user.name, 'ADD_EMPLOYEE', 'user', created.id, `Added ${created.name} (${role})`);
     res.status(201).json({ employee: created });
   } catch (err) {
     res.status(500).json({ error: 'Failed to add employee.' });
   }
 });
 
-// PATCH /api/admin/employees/:id (Owner or Manager only)
-router.patch('/employees/:id', requireAuth, requireRole('Owner', 'Manager'), (req, res) => {
+router.patch('/employees/:id', requireAuth, requireRole('Owner', 'Manager'), async (req, res) => {
   try {
     const db = getDb();
-    const target = db.prepare('SELECT * FROM users WHERE id = ? AND business_id = ?').get(req.params.id, req.business.id);
+    const target = await db.prepare('SELECT * FROM users WHERE id = ? AND business_id = ?').get(req.params.id, req.business.id);
     if (!target) return res.status(404).json({ error: 'Employee not found.' });
 
     const role = req.body.role || target.role;
@@ -119,53 +115,50 @@ router.patch('/employees/:id', requireAuth, requireRole('Owner', 'Manager'), (re
       return res.status(400).json({ error: 'Invalid role or status.' });
     }
 
-    db.prepare('UPDATE users SET role = ?, status = ? WHERE id = ? AND business_id = ?')
+    await db.prepare('UPDATE users SET role = ?, status = ? WHERE id = ? AND business_id = ?')
       .run(role, status, target.id, req.business.id);
 
-    const updated = db.prepare('SELECT id, name, email, role, phone, status, created_at FROM users WHERE id = ?').get(target.id);
-    logAudit(req.business.id, req.user.id, req.user.name, 'UPDATE_EMPLOYEE', 'user', target.id, `Updated ${target.name}: ${role}, ${status}`);
+    const updated = await db.prepare('SELECT id, name, email, role, phone, status, created_at FROM users WHERE id = ?').get(target.id);
+    await logAudit(req.business.id, req.user.id, req.user.name, 'UPDATE_EMPLOYEE', 'user', target.id, `Updated ${target.name}: ${role}, ${status}`);
     res.json({ employee: updated });
   } catch (err) {
     res.status(500).json({ error: 'Failed to update employee.' });
   }
 });
 
-// GET /api/admin/products (any authenticated user can view catalog for orders/bookings)
-router.get('/products', requireAuth, (req, res) => {
+router.get('/products', requireAuth, async (req, res) => {
   try {
     const db = getDb();
-    const products = db.prepare('SELECT * FROM products WHERE business_id = ? ORDER BY type, name').all(req.business.id);
+    const products = await db.prepare('SELECT * FROM products WHERE business_id = ? ORDER BY type, name').all(req.business.id);
     res.json({ products });
   } catch (err) {
     res.status(500).json({ error: 'Failed to load products.' });
   }
 });
 
-// POST /api/admin/products (Owner or Manager only)
-router.post('/products', requireAuth, requireRole('Owner', 'Manager'), (req, res) => {
+router.post('/products', requireAuth, requireRole('Owner', 'Manager'), async (req, res) => {
   try {
     const { name, type = 'product', sku = '', price = 0, duration_minutes = 60, stock = 0, description = '' } = req.body;
     if (!name) return res.status(400).json({ error: 'Product/service name is required.' });
 
     const db = getDb();
-    const resIns = db.prepare(`
+    const resIns = await db.prepare(`
       INSERT INTO products (business_id, name, type, sku, price, duration_minutes, stock, description, active, is_demo)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 0)
     `).run(req.business.id, String(name).trim(), type, sku, Number(price) || 0, Number(duration_minutes) || 60, Number(stock) || 0, description);
 
-    const created = db.prepare('SELECT * FROM products WHERE id = ?').get(resIns.lastInsertRowid);
-    logAudit(req.business.id, req.user.id, req.user.name, 'CREATE', 'product', created.id, `Added ${type}: ${created.name}`);
+    const created = await db.prepare('SELECT * FROM products WHERE id = ?').get(resIns.lastInsertRowid);
+    await logAudit(req.business.id, req.user.id, req.user.name, 'CREATE', 'product', created.id, `Added ${type}: ${created.name}`);
     res.status(201).json({ product: created });
   } catch (err) {
     res.status(500).json({ error: 'Failed to create product/service.' });
   }
 });
 
-// DELETE /api/admin/products/:id (Owner or Manager only)
-router.delete('/products/:id', requireAuth, requireRole('Owner', 'Manager'), (req, res) => {
+router.delete('/products/:id', requireAuth, requireRole('Owner', 'Manager'), async (req, res) => {
   try {
     const db = getDb();
-    const resDel = db.prepare('DELETE FROM products WHERE id = ? AND business_id = ?').run(req.params.id, req.business.id);
+    const resDel = await db.prepare('DELETE FROM products WHERE id = ? AND business_id = ?').run(req.params.id, req.business.id);
     if (resDel.changes === 0) return res.status(404).json({ error: 'Item not found.' });
     res.json({ message: 'Item deleted.' });
   } catch (err) {

@@ -2,9 +2,9 @@ const bcrypt = require('bcryptjs');
 const { getDb } = require('../database');
 const { todayISO, addDaysISO, computePaymentStatus, addMinutesToTime } = require('./helpers');
 
-function ensureDemoBusinessSeeded() {
+async function ensureDemoBusinessSeeded() {
   const db = getDb();
-  const existing = db.prepare("SELECT id FROM businesses WHERE is_demo = 1 LIMIT 1").get();
+  const existing = await db.prepare('SELECT id FROM businesses WHERE is_demo = 1 LIMIT 1').get();
   if (existing) return existing.id;
 
   const today = todayISO();
@@ -15,7 +15,7 @@ function ensureDemoBusinessSeeded() {
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
   `);
 
-  const bizRes = insertBusiness.run(
+  const bizRes = await insertBusiness.run(
     'Apex Studio & Retail (Demo)',
     'Service providers',
     '+1 (555) 234-8900',
@@ -28,16 +28,14 @@ function ensureDemoBusinessSeeded() {
   );
   const businessId = bizRes.lastInsertRowid;
 
-  // Users: Owner, Manager, Staff
   const insertUser = db.prepare(`
     INSERT INTO users (business_id, name, email, password_hash, role, phone, status)
     VALUES (?, ?, ?, ?, ?, ?, 'active')
   `);
-  const ownerId = insertUser.run(businessId, 'Aarav Mehta', 'demo@payflow.app', passwordHash, 'Owner', '+1 (555) 234-8901').lastInsertRowid;
-  const managerId = insertUser.run(businessId, 'Elena Rostova', 'manager@payflow.app', passwordHash, 'Manager', '+1 (555) 234-8902').lastInsertRowid;
-  const staffId = insertUser.run(businessId, 'Marcus Vance', 'staff@payflow.app', passwordHash, 'Staff', '+1 (555) 234-8903').lastInsertRowid;
+  const ownerId = (await insertUser.run(businessId, 'Aarav Mehta', 'demo@payflow.app', passwordHash, 'Owner', '+1 (555) 234-8901')).lastInsertRowid;
+  const managerId = (await insertUser.run(businessId, 'Elena Rostova', 'manager@payflow.app', passwordHash, 'Manager', '+1 (555) 234-8902')).lastInsertRowid;
+  const staffId = (await insertUser.run(businessId, 'Marcus Vance', 'staff@payflow.app', passwordHash, 'Staff', '+1 (555) 234-8903')).lastInsertRowid;
 
-  // 12 Customers
   const customerData = [
     ['CUST-1001', 'Liam Carter', 'liam.carter@example.com', '+1 555-0101', '128 Pine St, San Francisco, CA', 'VIP repeat client'],
     ['CUST-1002', 'Sophia Chen', 'sophia.chen@example.com', '+1 555-0102', '45 Oak Ave, Oakland, CA', 'Prefers email invoices'],
@@ -57,9 +55,11 @@ function ensureDemoBusinessSeeded() {
     INSERT INTO customers (business_id, customer_code, name, email, phone, address, notes, is_demo)
     VALUES (?, ?, ?, ?, ?, ?, ?, 1)
   `);
-  const customerIds = customerData.map(c => insertCustomer.run(businessId, ...c).lastInsertRowid);
+  const customerIds = [];
+  for (const c of customerData) {
+    customerIds.push((await insertCustomer.run(businessId, ...c)).lastInsertRowid);
+  }
 
-  // 8 Products & Services
   const catalogData = [
     ['Executive Strategy Session', 'service', 'SRV-101', 250.00, 60, 0, '1-on-1 business & operations consultation'],
     ['Full Brand & Design Package', 'service', 'SRV-102', 1200.00, 120, 0, 'Complete visual identity & digital kit'],
@@ -75,9 +75,11 @@ function ensureDemoBusinessSeeded() {
     INSERT INTO products (business_id, name, type, sku, price, duration_minutes, stock, description, is_demo)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)
   `);
-  const productIds = catalogData.map(p => insertProduct.run(businessId, ...p).lastInsertRowid);
+  const productIds = [];
+  for (const p of catalogData) {
+    productIds.push((await insertProduct.run(businessId, ...p)).lastInsertRowid);
+  }
 
-  // 15 Orders
   const orderStatuses = [
     'Delivered', 'Delivered', 'Delivered', 'Shipped', 'Shipped',
     'Packed', 'Processing', 'Processing', 'Confirmed', 'Confirmed',
@@ -106,7 +108,7 @@ function ensureDemoBusinessSeeded() {
     const payStatus = i < 7 ? 'Paid' : (i < 11 ? 'Partially Paid' : 'Pending');
     const ordStatus = orderStatuses[i];
     const ordNum = `ORD-${202600 + i + 1}`;
-    const ordRes = insertOrder.run(
+    const ordRes = await insertOrder.run(
       businessId,
       customerIds[custIdx],
       ordNum,
@@ -121,10 +123,9 @@ function ensureDemoBusinessSeeded() {
     );
     const ordId = ordRes.lastInsertRowid;
     orderIds.push({ id: ordId, customerId: customerIds[custIdx], total, subtotal, tax, discount, orderDate, payStatus, ordNum, prodName: prod[0], qty, unitPrice: prod[3] });
-    insertOrderItem.run(ordId, productIds[prodIdx], prod[0], qty, prod[3], subtotal);
+    await insertOrderItem.run(ordId, productIds[prodIdx], prod[0], qty, prod[3], subtotal);
   }
 
-  // 10 Invoices
   const insertInvoice = db.prepare(`
     INSERT INTO invoices (business_id, customer_id, order_id, invoice_number, issue_date, due_date, items_json, subtotal, tax_amount, discount_amount, total_amount, amount_paid, balance, status, notes, is_demo)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
@@ -141,7 +142,7 @@ function ensureDemoBusinessSeeded() {
     else if (paid > 0) invStatus = 'Partially Paid';
 
     const itemsJson = JSON.stringify([{ name: o.prodName, quantity: o.qty, unit_price: o.unitPrice, line_total: o.subtotal }]);
-    const invRes = insertInvoice.run(
+    const invRes = await insertInvoice.run(
       businessId,
       o.customerId,
       o.id,
@@ -161,7 +162,6 @@ function ensureDemoBusinessSeeded() {
     invoiceIds.push(invRes.lastInsertRowid);
   }
 
-  // 20 Payment Records (Paid, Pending, Partially Paid, Overdue)
   const insertPayment = db.prepare(`
     INSERT INTO payments (business_id, customer_id, order_id, invoice_id, transaction_id, amount, amount_received, balance, payment_date, due_date, payment_method, status, description, is_demo)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
@@ -169,7 +169,6 @@ function ensureDemoBusinessSeeded() {
 
   const methods = ['Bank Transfer', 'UPI', 'Card Gateway', 'Cash', 'Bank Transfer'];
   const paymentTemplates = [
-    // 8 Paid
     { cust: 0, amt: 450, rec: 450, pOff: -25, dOff: -20, desc: 'Monthly Maintenance Retainer' },
     { cust: 1, amt: 1200, rec: 1200, pOff: -22, dOff: -15, desc: 'Full Brand & Design Package' },
     { cust: 2, amt: 399, rec: 399, pOff: -18, dOff: -10, desc: 'Smart POS Terminal Kit' },
@@ -178,17 +177,14 @@ function ensureDemoBusinessSeeded() {
     { cust: 5, amt: 180, rec: 180, pOff: -6, dOff: -2, desc: 'VIP Studio Session' },
     { cust: 6, amt: 850, rec: 850, pOff: -3, dOff: 0, desc: 'Corporate Hardware Order' },
     { cust: 7, amt: 320, rec: 320, pOff: -1, dOff: 2, desc: 'Consulting & Setup Fee' },
-    // 4 Partially Paid
     { cust: 8, amt: 1200, rec: 600, pOff: -5, dOff: 4, desc: 'Brand Package (50% Deposit)' },
     { cust: 9, amt: 900, rec: 400, pOff: -2, dOff: 6, desc: 'Event Production Retainer' },
     { cust: 10, amt: 620, rec: 300, pOff: -4, dOff: 9, desc: 'Inventory Bundle Installment' },
     { cust: 11, amt: 500, rec: 250, pOff: -1, dOff: 12, desc: 'Priority Support Plan' },
-    // 4 Pending (upcoming due dates)
     { cust: 0, amt: 450, rec: 0, pOff: null, dOff: 0, desc: 'Due Today: Retainer Renewal' },
     { cust: 2, amt: 298, rec: 0, pOff: null, dOff: 3, desc: 'Thermal Printers x2' },
     { cust: 4, amt: 399, rec: 0, pOff: null, dOff: 7, desc: 'POS Terminal Add-on' },
     { cust: 6, amt: 750, rec: 0, pOff: null, dOff: 14, desc: 'Q4 Advisory Package' },
-    // 4 Overdue (past due dates with remaining balance)
     { cust: 1, amt: 540, rec: 0, pOff: null, dOff: -9, desc: 'Overdue Studio Booking Balance' },
     { cust: 3, amt: 360, rec: 100, pOff: -15, dOff: -6, desc: 'Overdue Hardware Invoice' },
     { cust: 5, amt: 450, rec: 0, pOff: null, dOff: -4, desc: 'Overdue Monthly Retainer' },
@@ -196,14 +192,15 @@ function ensureDemoBusinessSeeded() {
   ];
 
   const paymentIds = [];
-  paymentTemplates.forEach((pt, idx) => {
+  for (let idx = 0; idx < paymentTemplates.length; idx++) {
+    const pt = paymentTemplates[idx];
     const dueDate = addDaysISO(today, pt.dOff);
     const payDate = pt.pOff !== null ? addDaysISO(today, pt.pOff) : null;
     const { status, balance } = computePaymentStatus(pt.amt, pt.rec, dueDate);
     const txId = `TXN-${88001 + idx}`;
     const ordId = idx < orderIds.length ? orderIds[idx].id : null;
     const invId = idx < invoiceIds.length ? invoiceIds[idx] : null;
-    const res = insertPayment.run(
+    const res = await insertPayment.run(
       businessId,
       customerIds[pt.cust],
       ordId,
@@ -219,9 +216,8 @@ function ensureDemoBusinessSeeded() {
       pt.desc
     );
     paymentIds.push({ id: res.lastInsertRowid, customerId: customerIds[pt.cust], dueDate, status, amt: pt.amt, bal: balance });
-  });
+  }
 
-  // 12 Bookings
   const insertBooking = db.prepare(`
     INSERT INTO bookings (business_id, customer_id, service_id, service_name, staff_id, staff_name, booking_date, start_time, end_time, duration_minutes, status, notes, is_demo)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
@@ -240,11 +236,11 @@ function ensureDemoBusinessSeeded() {
     { cust: 10, srv: 3, staff: [staffId, 'Marcus Vance'], dOff: -5, start: '12:00', dur: 90, status: 'Cancelled', notes: 'Client requested reschedule' },
     { cust: 11, srv: 2, staff: [managerId, 'Elena Rostova'], dOff: -1, start: '17:00', dur: 45, status: 'No-show', notes: 'Follow-up reminder sent' }
   ];
-  bookingSpecs.forEach(b => {
+  for (const b of bookingSpecs) {
     const srv = catalogData[b.srv];
     const bDate = addDaysISO(today, b.dOff);
     const endTime = addMinutesToTime(b.start, b.dur);
-    insertBooking.run(
+    await insertBooking.run(
       businessId,
       customerIds[b.cust],
       productIds[b.srv],
@@ -258,20 +254,20 @@ function ensureDemoBusinessSeeded() {
       b.status,
       b.notes
     );
-  });
+  }
 
-  // 8 Reminders
   const insertReminder = db.prepare(`
     INSERT INTO reminders (business_id, customer_id, related_type, related_id, schedule_rule, scheduled_date, channel, message, delivery_status, sent_at, is_demo)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
   `);
-  const unpaidPayments = paymentIds.filter(p => p.bal > 0);
-  unpaidPayments.slice(0, 8).forEach((p, idx) => {
+  const unpaidPayments = paymentIds.filter(p => p.bal > 0).slice(0, 8);
+  for (let idx = 0; idx < unpaidPayments.length; idx++) {
+    const p = unpaidPayments[idx];
     const rules = ['3_days_before', '1_day_before', 'on_due_date', 'after_due_date'];
     const rule = p.status === 'Overdue' ? 'after_due_date' : rules[idx % 3];
     const status = idx < 3 ? 'Simulated' : 'Scheduled';
     const sentAt = idx < 3 ? new Date().toISOString() : null;
-    insertReminder.run(
+    await insertReminder.run(
       businessId,
       p.customerId,
       'payment',
@@ -283,9 +279,8 @@ function ensureDemoBusinessSeeded() {
       status,
       sentAt
     );
-  });
+  }
 
-  // 10 Notifications
   const insertNotif = db.prepare(`
     INSERT INTO notifications (business_id, user_id, type, title, message, read_status, link, is_demo)
     VALUES (?, NULL, ?, ?, ?, ?, ?, 1)
@@ -302,7 +297,9 @@ function ensureDemoBusinessSeeded() {
     ['warning', 'Cancelled Booking', 'James Anderson cancelled his VIP Studio Session.', 1, '/bookings.html'],
     ['success', 'Demo Environment Ready', 'Sample data loaded: 12 customers, 20 payments, 15 orders, 12 bookings.', 1, '/dashboard.html']
   ];
-  notifs.forEach(n => insertNotif.run(businessId, ...n));
+  for (const n of notifs) {
+    await insertNotif.run(businessId, ...n);
+  }
 
   return businessId;
 }

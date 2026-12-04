@@ -18,8 +18,7 @@ const VALID_CATEGORIES = [
   'Other businesses'
 ];
 
-// POST /api/auth/register
-router.post('/register', (req, res) => {
+router.post('/register', async (req, res) => {
   try {
     const { fullName, email, password, businessName, businessCategory, contactNumber } = req.body;
     if (!fullName || !email || !password || !businessName || !businessCategory || !contactNumber) {
@@ -34,22 +33,22 @@ router.post('/register', (req, res) => {
 
     const db = getDb();
     const normalizedEmail = String(email).trim().toLowerCase();
-    const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(normalizedEmail);
+    const existing = await db.prepare('SELECT id FROM users WHERE email = ?').get(normalizedEmail);
     if (existing) {
       return res.status(409).json({ error: 'An account with this email already exists.' });
     }
 
     const passwordHash = bcrypt.hashSync(password, 10);
 
-    const tx = db.transaction(() => {
-      const bizRes = db.prepare(`
+    const tx = db.transaction(async () => {
+      const bizRes = await db.prepare(`
         INSERT INTO businesses (name, category, contact_number, email, is_demo)
         VALUES (?, ?, ?, ?, 0)
       `).run(String(businessName).trim(), businessCategory, String(contactNumber).trim(), normalizedEmail);
 
       const businessId = bizRes.lastInsertRowid;
 
-      const userRes = db.prepare(`
+      const userRes = await db.prepare(`
         INSERT INTO users (business_id, name, email, password_hash, role, phone, status)
         VALUES (?, ?, ?, ?, 'Owner', ?, 'active')
       `).run(businessId, String(fullName).trim(), normalizedEmail, passwordHash, String(contactNumber).trim());
@@ -57,14 +56,14 @@ router.post('/register', (req, res) => {
       return { businessId, userId: userRes.lastInsertRowid };
     });
 
-    const { businessId, userId } = tx();
+    const { businessId, userId } = await tx();
     req.session.userId = userId;
 
-    logAudit(businessId, userId, fullName, 'REGISTER', 'user', userId, 'Registered new business owner account');
-    createNotification(businessId, 'Welcome to PAYFLOW', `Your workspace for ${businessName} is ready.`, 'success', '/dashboard.html', userId, 0);
+    await logAudit(businessId, userId, fullName, 'REGISTER', 'user', userId, 'Registered new business owner account');
+    await createNotification(businessId, 'Welcome to PAYFLOW', `Your workspace for ${businessName} is ready.`, 'success', '/dashboard.html', userId, 0);
 
-    const user = db.prepare('SELECT id, business_id, name, email, role, phone, status FROM users WHERE id = ?').get(userId);
-    const business = db.prepare('SELECT * FROM businesses WHERE id = ?').get(businessId);
+    const user = await db.prepare('SELECT id, business_id, name, email, role, phone, status FROM users WHERE id = ?').get(userId);
+    const business = await db.prepare('SELECT * FROM businesses WHERE id = ?').get(businessId);
     res.status(201).json({ user, business, integrations: getIntegrationStatus() });
   } catch (err) {
     console.error('Register error:', err);
@@ -72,8 +71,7 @@ router.post('/register', (req, res) => {
   }
 });
 
-// POST /api/auth/login
-router.post('/login', (req, res) => {
+router.post('/login', async (req, res) => {
   try {
     const { email, password } = req.body;
     if (!email || !password) {
@@ -82,7 +80,7 @@ router.post('/login', (req, res) => {
 
     const db = getDb();
     const normalizedEmail = String(email).trim().toLowerCase();
-    const user = db.prepare('SELECT * FROM users WHERE email = ?').get(normalizedEmail);
+    const user = await db.prepare('SELECT * FROM users WHERE email = ?').get(normalizedEmail);
 
     if (!user || !bcrypt.compareSync(password, user.password_hash)) {
       return res.status(401).json({ error: 'Invalid email or password.' });
@@ -92,8 +90,8 @@ router.post('/login', (req, res) => {
     }
 
     req.session.userId = user.id;
-    const business = db.prepare('SELECT * FROM businesses WHERE id = ?').get(user.business_id);
-    logAudit(user.business_id, user.id, user.name, 'LOGIN', 'user', user.id, 'User signed in');
+    const business = await db.prepare('SELECT * FROM businesses WHERE id = ?').get(user.business_id);
+    await logAudit(user.business_id, user.id, user.name, 'LOGIN', 'user', user.id, 'User signed in');
 
     const { password_hash, ...safeUser } = user;
     res.json({ user: safeUser, business, integrations: getIntegrationStatus() });
@@ -103,18 +101,17 @@ router.post('/login', (req, res) => {
   }
 });
 
-// POST /api/auth/demo-login
-router.post('/demo-login', (req, res) => {
+router.post('/demo-login', async (req, res) => {
   try {
     const role = ['Owner', 'Manager', 'Staff'].includes(req.body?.role) ? req.body.role : 'Owner';
-    const businessId = ensureDemoBusinessSeeded();
+    const businessId = await ensureDemoBusinessSeeded();
     const db = getDb();
-    const user = db.prepare('SELECT * FROM users WHERE business_id = ? AND role = ? LIMIT 1').get(businessId, role);
+    const user = await db.prepare('SELECT * FROM users WHERE business_id = ? AND role = ? LIMIT 1').get(businessId, role);
     if (!user) {
       return res.status(404).json({ error: 'Demo user not found.' });
     }
     req.session.userId = user.id;
-    const business = db.prepare('SELECT * FROM businesses WHERE id = ?').get(businessId);
+    const business = await db.prepare('SELECT * FROM businesses WHERE id = ?').get(businessId);
     const { password_hash, ...safeUser } = user;
     res.json({ user: safeUser, business, integrations: getIntegrationStatus() });
   } catch (err) {
@@ -123,7 +120,6 @@ router.post('/demo-login', (req, res) => {
   }
 });
 
-// POST /api/auth/logout
 router.post('/logout', (req, res) => {
   req.session.destroy(() => {
     res.clearCookie('connect.sid');
@@ -131,7 +127,6 @@ router.post('/logout', (req, res) => {
   });
 });
 
-// GET /api/auth/me
 router.get('/me', requireAuth, (req, res) => {
   res.json({
     user: req.user,
@@ -140,8 +135,7 @@ router.get('/me', requireAuth, (req, res) => {
   });
 });
 
-// PUT /api/auth/profile
-router.put('/profile', requireAuth, (req, res) => {
+router.put('/profile', requireAuth, async (req, res) => {
   try {
     const { name, phone, currentPassword, newPassword } = req.body;
     const db = getDb();
@@ -150,22 +144,22 @@ router.put('/profile', requireAuth, (req, res) => {
       if (String(newPassword).length < 6) {
         return res.status(400).json({ error: 'New password must be at least 6 characters.' });
       }
-      const fullUser = db.prepare('SELECT password_hash FROM users WHERE id = ?').get(req.user.id);
+      const fullUser = await db.prepare('SELECT password_hash FROM users WHERE id = ?').get(req.user.id);
       if (!currentPassword || !bcrypt.compareSync(currentPassword, fullUser.password_hash)) {
         return res.status(400).json({ error: 'Current password is incorrect.' });
       }
       const newHash = bcrypt.hashSync(newPassword, 10);
-      db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(newHash, req.user.id);
+      await db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(newHash, req.user.id);
     }
 
-    db.prepare('UPDATE users SET name = ?, phone = ? WHERE id = ?').run(
+    await db.prepare('UPDATE users SET name = ?, phone = ? WHERE id = ?').run(
       name ? String(name).trim() : req.user.name,
       phone !== undefined ? String(phone).trim() : req.user.phone,
       req.user.id
     );
 
-    const updated = db.prepare('SELECT id, business_id, name, email, role, phone, status FROM users WHERE id = ?').get(req.user.id);
-    logAudit(req.business.id, req.user.id, updated.name, 'UPDATE_PROFILE', 'user', req.user.id, 'Updated personal profile');
+    const updated = await db.prepare('SELECT id, business_id, name, email, role, phone, status FROM users WHERE id = ?').get(req.user.id);
+    await logAudit(req.business.id, req.user.id, updated.name, 'UPDATE_PROFILE', 'user', req.user.id, 'Updated personal profile');
     res.json({ user: updated });
   } catch (err) {
     console.error('Profile update error:', err);

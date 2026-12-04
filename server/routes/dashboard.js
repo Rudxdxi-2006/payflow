@@ -14,8 +14,7 @@ function resolveDateRange(range, start, end) {
   return { startDate: null, endDate: null };
 }
 
-// GET /api/dashboard/summary
-router.get('/summary', requireAuth, (req, res) => {
+router.get('/summary', requireAuth, async (req, res) => {
   try {
     const db = getDb();
     const businessId = req.business.id;
@@ -26,7 +25,7 @@ router.get('/summary', requireAuth, (req, res) => {
     const dateClausePay = startDate ? 'AND COALESCE(payment_date, due_date) BETWEEN ? AND ?' : '';
     const dateParamsPay = startDate ? [businessId, startDate, endDate] : [businessId];
 
-    const payStats = db.prepare(`
+    const payStats = await db.prepare(`
       SELECT
         COALESCE(SUM(amount), 0) AS total_revenue,
         COALESCE(SUM(amount_received), 0) AS amount_received,
@@ -38,13 +37,13 @@ router.get('/summary', requireAuth, (req, res) => {
     const dateClauseOrd = startDate ? 'AND order_date BETWEEN ? AND ?' : '';
     const dateParamsOrd = startDate ? [businessId, startDate, endDate] : [businessId];
 
-    const ordStats = db.prepare(`
+    const ordStats = await db.prepare(`
       SELECT COUNT(*) AS total_orders
       FROM orders
       WHERE business_id = ? ${dateClauseOrd}
     `).get(...dateParamsOrd);
 
-    const bookingStats = db.prepare(`
+    const bookingStats = await db.prepare(`
       SELECT
         SUM(CASE WHEN status NOT IN ('Cancelled', 'No-show', 'Completed') THEN 1 ELSE 0 END) AS active_bookings,
         SUM(CASE WHEN status IN ('Confirmed', 'Upcoming', 'Requested') AND booking_date >= ? THEN 1 ELSE 0 END) AS upcoming_appointments
@@ -52,7 +51,7 @@ router.get('/summary', requireAuth, (req, res) => {
       WHERE business_id = ?
     `).get(today, businessId);
 
-    const recentTransactions = db.prepare(`
+    const recentTransactions = await db.prepare(`
       SELECT p.*, c.name AS customer_name
       FROM payments p
       JOIN customers c ON p.customer_id = c.id
@@ -61,7 +60,7 @@ router.get('/summary', requireAuth, (req, res) => {
       LIMIT 6
     `).all(businessId);
 
-    const pendingList = db.prepare(`
+    const pendingList = await db.prepare(`
       SELECT p.*, c.name AS customer_name
       FROM payments p
       JOIN customers c ON p.customer_id = c.id
@@ -70,7 +69,7 @@ router.get('/summary', requireAuth, (req, res) => {
       LIMIT 6
     `).all(businessId);
 
-    const upcomingBookings = db.prepare(`
+    const upcomingBookings = await db.prepare(`
       SELECT b.*, c.name AS customer_name
       FROM bookings b
       JOIN customers c ON b.customer_id = c.id
@@ -79,7 +78,7 @@ router.get('/summary', requireAuth, (req, res) => {
       LIMIT 6
     `).all(businessId, today);
 
-    const recentOrders = db.prepare(`
+    const recentOrders = await db.prepare(`
       SELECT o.*, c.name AS customer_name
       FROM orders o
       JOIN customers c ON o.customer_id = c.id
@@ -88,8 +87,7 @@ router.get('/summary', requireAuth, (req, res) => {
       LIMIT 6
     `).all(businessId);
 
-    // Revenue chart (last 6 months or daily in range)
-    const revenueSeries = db.prepare(`
+    const revenueSeries = await db.prepare(`
       SELECT
         substr(COALESCE(payment_date, due_date), 1, 7) AS period,
         COALESCE(SUM(amount_received), 0) AS received,

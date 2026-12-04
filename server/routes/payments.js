@@ -5,24 +5,34 @@ const { computePaymentStatus, generateCode, todayISO, toCsv } = require('../serv
 
 const router = express.Router();
 
-// GET /api/payments
-router.get('/', requireAuth, (req, res) => {
+router.get('/', requireAuth, async (req, res) => {
   try {
     const db = getDb();
     const businessId = req.business.id;
-    const { search = '', status = '' } = req.query;
+    const search = (req.query.search || '').trim();
+    const status = (req.query.status || '').trim();
 
-    const payments = db.prepare(`
+    let sql = `
       SELECT p.*, c.name AS customer_name, c.email AS customer_email
       FROM payments p
       JOIN customers c ON p.customer_id = c.id
       WHERE p.business_id = ?
-        AND (? = '' OR p.status = ?)
-        AND (? = '' OR c.name LIKE ? OR p.transaction_id LIKE ? OR p.description LIKE ?)
-      ORDER BY p.id DESC
-    `).all(businessId, status, status, search, `%${search}%`, `%${search}%`, `%${search}%`);
+    `;
+    const params = [businessId];
+    if (status) {
+      sql += ' AND p.status = ?';
+      params.push(status);
+    }
+    if (search) {
+      sql += ' AND (c.name LIKE ? OR p.transaction_id LIKE ? OR p.description LIKE ?)';
+      const pat = `%${search}%`;
+      params.push(pat, pat, pat);
+    }
+    sql += ' ORDER BY p.id DESC';
 
-    const summary = db.prepare(`
+    const payments = await db.prepare(sql).all(...params);
+
+    const summary = await db.prepare(`
       SELECT
         COALESCE(SUM(amount), 0) AS total_billed,
         COALESCE(SUM(amount_received), 0) AS total_received,
@@ -40,11 +50,10 @@ router.get('/', requireAuth, (req, res) => {
   }
 });
 
-// GET /api/payments/export/csv
-router.get('/export/csv', requireAuth, (req, res) => {
+router.get('/export/csv', requireAuth, async (req, res) => {
   try {
     const db = getDb();
-    const rows = db.prepare(`
+    const rows = await db.prepare(`
       SELECT p.transaction_id, c.name AS customer_name, p.amount, p.amount_received, p.balance, p.payment_date, p.due_date, p.payment_method, p.status, p.description
       FROM payments p
       JOIN customers c ON p.customer_id = c.id
@@ -65,8 +74,7 @@ router.get('/export/csv', requireAuth, (req, res) => {
   }
 });
 
-// POST /api/payments
-router.post('/', requireAuth, (req, res) => {
+router.post('/', requireAuth, async (req, res) => {
   try {
     const { customer_id, amount, amount_received = 0, due_date, payment_date, payment_method = 'Bank Transfer', description = '', order_id = null, invoice_id = null } = req.body;
     if (!customer_id || !amount || Number(amount) <= 0 || !due_date) {
@@ -74,7 +82,7 @@ router.post('/', requireAuth, (req, res) => {
     }
 
     const db = getDb();
-    const customer = db.prepare('SELECT id, name FROM customers WHERE id = ? AND business_id = ?').get(customer_id, req.business.id);
+    const customer = await db.prepare('SELECT id, name FROM customers WHERE id = ? AND business_id = ?').get(customer_id, req.business.id);
     if (!customer) return res.status(404).json({ error: 'Customer not found.' });
 
     const total = Number(amount);
@@ -83,15 +91,15 @@ router.post('/', requireAuth, (req, res) => {
     const txId = generateCode('TXN');
     const actualPayDate = received > 0 ? (payment_date || todayISO()) : null;
 
-    const result = db.prepare(`
+    const result = await db.prepare(`
       INSERT INTO payments (business_id, customer_id, order_id, invoice_id, transaction_id, amount, amount_received, balance, payment_date, due_date, payment_method, status, description, is_demo)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
     `).run(req.business.id, customer.id, order_id, invoice_id, txId, total, received, balance, actualPayDate, due_date, payment_method, status, description);
 
-    const created = db.prepare('SELECT * FROM payments WHERE id = ?').get(result.lastInsertRowid);
-    logAudit(req.business.id, req.user.id, req.user.name, 'CREATE', 'payment', created.id, `Created payment ${txId} ($${total})`);
+    const created = await db.prepare('SELECT * FROM payments WHERE id = ?').get(result.lastInsertRowid);
+    await logAudit(req.business.id, req.user.id, req.user.name, 'CREATE', 'payment', created.id, `Created payment ${txId} ($${total})`);
     if (status === 'Overdue') {
-      createNotification(req.business.id, 'Overdue Payment Recorded', `${customer.name} has an overdue payment (${txId}) of $${balance.toFixed(2)}.`, 'warning', '/payments.html');
+      await createNotification(req.business.id, 'Overdue Payment Recorded', `${customer.name} has an overdue payment (${txId}) of $${balance.toFixed(2)}.`, 'warning', '/payments.html');
     }
 
     res.status(201).json({ payment: created });
@@ -101,8 +109,7 @@ router.post('/', requireAuth, (req, res) => {
   }
 });
 
-// POST /api/payments/:id/record (record partial or full payment)
-router.post('/:id/record', requireAuth, (req, res) => {
+router.post('/:id/record', requireAuth, async (req, res) => {
   try {
     const { received_amount, payment_method } = req.body;
     const addAmt = Number(received_amount);
@@ -111,20 +118,20 @@ router.post('/:id/record', requireAuth, (req, res) => {
     }
 
     const db = getDb();
-    const existing = db.prepare('SELECT * FROM payments WHERE id = ? AND business_id = ?').get(req.params.id, req.business.id);
+    const existing = await db.prepare('SELECT * FROM payments WHERE id = ? AND business_id = ?').get(req.params.id, req.business.id);
     if (!existing) return res.status(404).json({ error: 'Payment record not found.' });
 
     const newReceived = Math.min(existing.amount, Number((existing.amount_received + addAmt).toFixed(2)));
     const { status, balance } = computePaymentStatus(existing.amount, newReceived, existing.due_date);
 
-    db.prepare(`
+    await db.prepare(`
       UPDATE payments
       SET amount_received = ?, balance = ?, status = ?, payment_date = ?, payment_method = ?
       WHERE id = ? AND business_id = ?
     `).run(newReceived, balance, status, todayISO(), payment_method || existing.payment_method, existing.id, req.business.id);
 
-    const updated = db.prepare('SELECT * FROM payments WHERE id = ?').get(existing.id);
-    logAudit(req.business.id, req.user.id, req.user.name, 'RECORD_PAYMENT', 'payment', existing.id, `Recorded $${addAmt.toFixed(2)} on ${existing.transaction_id} -> ${status}`);
+    const updated = await db.prepare('SELECT * FROM payments WHERE id = ?').get(existing.id);
+    await logAudit(req.business.id, req.user.id, req.user.name, 'RECORD_PAYMENT', 'payment', existing.id, `Recorded $${addAmt.toFixed(2)} on ${existing.transaction_id} -> ${status}`);
     res.json({ payment: updated });
   } catch (err) {
     console.error('Record payment error:', err);
@@ -132,11 +139,10 @@ router.post('/:id/record', requireAuth, (req, res) => {
   }
 });
 
-// PUT /api/payments/:id
-router.put('/:id', requireAuth, (req, res) => {
+router.put('/:id', requireAuth, async (req, res) => {
   try {
     const db = getDb();
-    const existing = db.prepare('SELECT * FROM payments WHERE id = ? AND business_id = ?').get(req.params.id, req.business.id);
+    const existing = await db.prepare('SELECT * FROM payments WHERE id = ? AND business_id = ?').get(req.params.id, req.business.id);
     if (!existing) return res.status(404).json({ error: 'Payment record not found.' });
 
     const amount = req.body.amount !== undefined ? Number(req.body.amount) : existing.amount;
@@ -144,7 +150,7 @@ router.put('/:id', requireAuth, (req, res) => {
     const dueDate = req.body.due_date || existing.due_date;
     const { status, balance } = computePaymentStatus(amount, amountReceived, dueDate);
 
-    db.prepare(`
+    await db.prepare(`
       UPDATE payments
       SET amount = ?, amount_received = ?, balance = ?, due_date = ?, payment_method = ?, description = ?, status = ?, payment_date = ?
       WHERE id = ? AND business_id = ?
@@ -161,8 +167,8 @@ router.put('/:id', requireAuth, (req, res) => {
       req.business.id
     );
 
-    const updated = db.prepare('SELECT * FROM payments WHERE id = ?').get(existing.id);
-    logAudit(req.business.id, req.user.id, req.user.name, 'UPDATE', 'payment', existing.id, `Updated payment ${existing.transaction_id}`);
+    const updated = await db.prepare('SELECT * FROM payments WHERE id = ?').get(existing.id);
+    await logAudit(req.business.id, req.user.id, req.user.name, 'UPDATE', 'payment', existing.id, `Updated payment ${existing.transaction_id}`);
     res.json({ payment: updated });
   } catch (err) {
     console.error('Update payment error:', err);
@@ -170,15 +176,14 @@ router.put('/:id', requireAuth, (req, res) => {
   }
 });
 
-// DELETE /api/payments/:id
-router.delete('/:id', requireAuth, (req, res) => {
+router.delete('/:id', requireAuth, async (req, res) => {
   try {
     const db = getDb();
-    const existing = db.prepare('SELECT * FROM payments WHERE id = ? AND business_id = ?').get(req.params.id, req.business.id);
+    const existing = await db.prepare('SELECT * FROM payments WHERE id = ? AND business_id = ?').get(req.params.id, req.business.id);
     if (!existing) return res.status(404).json({ error: 'Payment record not found.' });
 
-    db.prepare('DELETE FROM payments WHERE id = ? AND business_id = ?').run(existing.id, req.business.id);
-    logAudit(req.business.id, req.user.id, req.user.name, 'DELETE', 'payment', existing.id, `Deleted payment ${existing.transaction_id}`);
+    await db.prepare('DELETE FROM payments WHERE id = ? AND business_id = ?').run(existing.id, req.business.id);
+    await logAudit(req.business.id, req.user.id, req.user.name, 'DELETE', 'payment', existing.id, `Deleted payment ${existing.transaction_id}`);
     res.json({ message: 'Payment record deleted.' });
   } catch (err) {
     res.status(500).json({ error: 'Failed to delete payment.' });

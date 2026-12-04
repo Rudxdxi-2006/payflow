@@ -1,11 +1,17 @@
 const path = require('path');
 const fs = require('fs');
 const initSqlJs = require('sql.js');
+const { Pool } = require('pg');
 
 let rawSqlDb = null;
+let pgPool = null;
 let dbWrapper = null;
 let initPromise = null;
 let inTransaction = false;
+
+function getPostgresUrl() {
+  return process.env.DATABASE_URL || process.env.SUPABASE_DB_URL || '';
+}
 
 function getDbPath() {
   if (process.env.DB_PATH) {
@@ -40,18 +46,38 @@ function normalizeParams(args) {
   return args.map(v => (v === undefined ? null : v));
 }
 
-function createWrapper(sqlDb) {
-  return {
+function toPgPlaceholders(sql) {
+  let idx = 0;
+  let inSingleQuote = false;
+  let out = '';
+  for (let i = 0; i < sql.length; i++) {
+    const ch = sql[i];
+    if (ch === "'" && sql[i - 1] !== '\\') {
+      inSingleQuote = !inSingleQuote;
+      out += ch;
+    } else if (ch === '?' && !inSingleQuote) {
+      idx += 1;
+      out += `$${idx}`;
+    } else {
+      out += ch;
+    }
+  }
+  return out;
+}
+
+function createSqliteWrapper(sqlDb) {
+  const wrapper = {
+    dialect: 'sqlite',
     pragma(str) {
       sqlDb.exec(`PRAGMA ${str};`);
     },
-    exec(sql) {
+    async exec(sql) {
       sqlDb.exec(sql);
       persistDb();
     },
     prepare(sql) {
       return {
-        run(...args) {
+        async run(...args) {
           const params = normalizeParams(args);
           const stmt = sqlDb.prepare(sql);
           try {
@@ -66,7 +92,7 @@ function createWrapper(sqlDb) {
           persistDb();
           return { lastInsertRowid, changes };
         },
-        get(...args) {
+        async get(...args) {
           const params = normalizeParams(args);
           const stmt = sqlDb.prepare(sql);
           try {
@@ -79,7 +105,7 @@ function createWrapper(sqlDb) {
             stmt.free();
           }
         },
-        all(...args) {
+        async all(...args) {
           const params = normalizeParams(args);
           const stmt = sqlDb.prepare(sql);
           const rows = [];
@@ -96,11 +122,11 @@ function createWrapper(sqlDb) {
       };
     },
     transaction(fn) {
-      return (...args) => {
+      return async (...args) => {
         inTransaction = true;
         sqlDb.exec('BEGIN TRANSACTION;');
         try {
-          const result = fn(...args);
+          const result = await fn(...args);
           sqlDb.exec('COMMIT;');
           inTransaction = false;
           persistDb();
@@ -113,6 +139,63 @@ function createWrapper(sqlDb) {
       };
     }
   };
+  return wrapper;
+}
+
+function createPostgresWrapper(pool) {
+  const makeQueryable = (client) => ({
+    dialect: 'postgres',
+    pragma() {},
+    async exec(sql) {
+      await client.query(sql);
+    },
+    prepare(sql) {
+      const pgSql = toPgPlaceholders(sql);
+      return {
+        async run(...args) {
+          const params = normalizeParams(args);
+          const isInsert = /^\s*INSERT\s+INTO\s+/i.test(pgSql);
+          const finalSql = isInsert && !/RETURNING\s+/i.test(pgSql)
+            ? `${pgSql.replace(/;\s*$/, '')} RETURNING id`
+            : pgSql;
+          const res = await client.query(finalSql, params);
+          return {
+            lastInsertRowid: res.rows?.[0]?.id || 0,
+            changes: res.rowCount || 0
+          };
+        },
+        async get(...args) {
+          const params = normalizeParams(args);
+          const res = await client.query(pgSql, params);
+          return res.rows[0];
+        },
+        async all(...args) {
+          const params = normalizeParams(args);
+          const res = await client.query(pgSql, params);
+          return res.rows;
+        }
+      };
+    }
+  });
+
+  const base = makeQueryable(pool);
+  base.transaction = (fn) => {
+    return async (...args) => {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const result = await fn(...args);
+        await client.query('COMMIT');
+        return result;
+      } catch (err) {
+        await client.query('ROLLBACK');
+        throw err;
+      } finally {
+        client.release();
+      }
+    };
+  };
+  return base;
 }
 
 async function initDb() {
@@ -120,6 +203,20 @@ async function initDb() {
   if (initPromise) return initPromise;
 
   initPromise = (async () => {
+    const pgUrl = getPostgresUrl();
+    if (pgUrl) {
+      pgPool = new Pool({
+        connectionString: pgUrl,
+        ssl: pgUrl.includes('localhost') || pgUrl.includes('127.0.0.1') ? false : { rejectUnauthorized: false }
+      });
+      dbWrapper = createPostgresWrapper(pgPool);
+      const schemaPath = path.join(__dirname, '..', 'database', 'schema.postgres.sql');
+      const schemaSql = fs.readFileSync(schemaPath, 'utf8');
+      await dbWrapper.exec(schemaSql);
+      console.log('PAYFLOW connected to Supabase PostgreSQL.');
+      return dbWrapper;
+    }
+
     const distDir = path.dirname(require.resolve('sql.js'));
     const wasmPath = path.join(distDir, 'sql-wasm.wasm');
     const wasmBinary = fs.existsSync(wasmPath) ? fs.readFileSync(wasmPath) : undefined;
@@ -141,12 +238,12 @@ async function initDb() {
       rawSqlDb = new SQL.Database();
     }
 
-    dbWrapper = createWrapper(rawSqlDb);
+    dbWrapper = createSqliteWrapper(rawSqlDb);
     dbWrapper.pragma('foreign_keys = ON');
 
     const schemaPath = path.join(__dirname, '..', 'database', 'schema.sql');
     const schemaSql = fs.readFileSync(schemaPath, 'utf8');
-    dbWrapper.exec(schemaSql);
+    await dbWrapper.exec(schemaSql);
 
     return dbWrapper;
   })();
@@ -161,19 +258,10 @@ function getDb() {
   return dbWrapper;
 }
 
-function resetDbForTests() {
-  if (rawSqlDb) {
-    rawSqlDb.close();
-  }
-  rawSqlDb = null;
-  dbWrapper = null;
-  initPromise = null;
-}
-
-function logAudit(businessId, userId, userName, action, entityType, entityId = null, details = '') {
+async function logAudit(businessId, userId, userName, action, entityType, entityId = null, details = '') {
   try {
     const db = getDb();
-    db.prepare(`
+    await db.prepare(`
       INSERT INTO audit_logs (business_id, user_id, user_name, action, entity_type, entity_id, details)
       VALUES (?, ?, ?, ?, ?, ?, ?)
     `).run(businessId, userId || null, userName || 'System', action, entityType, entityId, details);
@@ -182,10 +270,10 @@ function logAudit(businessId, userId, userName, action, entityType, entityId = n
   }
 }
 
-function createNotification(businessId, title, message, type = 'info', link = null, userId = null, isDemo = 0) {
+async function createNotification(businessId, title, message, type = 'info', link = null, userId = null, isDemo = 0) {
   try {
     const db = getDb();
-    db.prepare(`
+    await db.prepare(`
       INSERT INTO notifications (business_id, user_id, type, title, message, read_status, link, is_demo)
       VALUES (?, ?, ?, ?, ?, 0, ?, ?)
     `).run(businessId, userId, type, title, message, link, isDemo ? 1 : 0);
@@ -197,7 +285,6 @@ function createNotification(businessId, title, message, type = 'info', link = nu
 module.exports = {
   initDb,
   getDb,
-  resetDbForTests,
   logAudit,
   createNotification
 };

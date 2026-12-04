@@ -4,7 +4,7 @@ function fmtMoney(amount, currency = 'USD') {
   return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(Number(amount) || 0);
 }
 
-function answerBusinessQuery(db, businessId, question, currency = 'USD') {
+async function answerBusinessQuery(db, businessId, question, currency = 'USD') {
   const q = String(question || '').trim().toLowerCase();
   const today = todayISO();
   const weekEnd = addDaysISO(today, 7);
@@ -18,9 +18,8 @@ function answerBusinessQuery(db, businessId, question, currency = 'USD') {
     };
   }
 
-  // 1. Overdue payments / customers with overdue payments
   if (q.includes('overdue')) {
-    const rows = db.prepare(`
+    const rows = await db.prepare(`
       SELECT p.transaction_id, p.amount, p.amount_received, p.balance, p.due_date, c.name AS customer_name
       FROM payments p
       JOIN customers c ON p.customer_id = c.id
@@ -45,15 +44,14 @@ function answerBusinessQuery(db, businessId, question, currency = 'USD') {
     };
   }
 
-  // 2. Pending payments
   if (q.includes('pending') || q.includes('due') || q.includes('owe') || q.includes('outstanding')) {
-    const summary = db.prepare(`
+    const summary = await db.prepare(`
       SELECT COUNT(*) AS cnt, COALESCE(SUM(balance), 0) AS total_balance
       FROM payments
       WHERE business_id = ? AND balance > 0
     `).get(businessId);
 
-    const breakdown = db.prepare(`
+    const breakdown = await db.prepare(`
       SELECT status, COUNT(*) AS cnt, COALESCE(SUM(balance), 0) AS bal
       FROM payments
       WHERE business_id = ? AND balance > 0
@@ -68,10 +66,9 @@ function answerBusinessQuery(db, businessId, question, currency = 'USD') {
     };
   }
 
-  // 3. Bookings this week / upcoming appointments
   if (q.includes('booking') || q.includes('appointment') || q.includes('schedule')) {
     const isWeek = q.includes('week');
-    const rows = db.prepare(`
+    const rows = await db.prepare(`
       SELECT b.booking_date, b.start_time, b.service_name, b.staff_name, b.status, c.name AS customer_name
       FROM bookings b
       JOIN customers c ON b.customer_id = c.id
@@ -99,10 +96,9 @@ function answerBusinessQuery(db, businessId, question, currency = 'USD') {
     };
   }
 
-  // 4. Revenue this month / total revenue
   if (q.includes('revenue') || q.includes('earned') || q.includes('income') || q.includes('received')) {
     const isMonth = q.includes('month');
-    const row = db.prepare(`
+    const row = await db.prepare(`
       SELECT
         COALESCE(SUM(amount), 0) AS billed,
         COALESCE(SUM(amount_received), 0) AS received,
@@ -119,10 +115,9 @@ function answerBusinessQuery(db, businessId, question, currency = 'USD') {
     };
   }
 
-  // 5. Orders processing / order status
   if (q.includes('order')) {
     const processingOnly = q.includes('processing') || q.includes('active') || q.includes('pending');
-    const rows = db.prepare(`
+    const rows = await db.prepare(`
       SELECT o.order_number, o.order_date, o.total, o.order_status, o.payment_status, c.name AS customer_name
       FROM orders o
       JOIN customers c ON o.customer_id = c.id
@@ -148,10 +143,9 @@ function answerBusinessQuery(db, businessId, question, currency = 'USD') {
     };
   }
 
-  // 6. Customers summary
   if (q.includes('customer') || q.includes('client')) {
-    const countRow = db.prepare('SELECT COUNT(*) AS cnt FROM customers WHERE business_id = ?').get(businessId);
-    const topCustomers = db.prepare(`
+    const countRow = await db.prepare('SELECT COUNT(*) AS cnt FROM customers WHERE business_id = ?').get(businessId);
+    const topCustomers = await db.prepare(`
       SELECT c.name, COALESCE(SUM(p.amount_received), 0) AS paid, COALESCE(SUM(p.balance), 0) AS balance
       FROM customers c
       LEFT JOIN payments p ON p.customer_id = c.id
@@ -169,9 +163,8 @@ function answerBusinessQuery(db, businessId, question, currency = 'USD') {
     };
   }
 
-  // 7. Invoices summary
   if (q.includes('invoice')) {
-    const inv = db.prepare(`
+    const inv = await db.prepare(`
       SELECT COUNT(*) AS cnt, COALESCE(SUM(total_amount), 0) AS total, COALESCE(SUM(balance), 0) AS balance
       FROM invoices WHERE business_id = ?
     `).get(businessId);
@@ -182,8 +175,7 @@ function answerBusinessQuery(db, businessId, question, currency = 'USD') {
     };
   }
 
-  // Fallback summary from live database
-  const stats = db.prepare(`
+  const stats = await db.prepare(`
     SELECT
       (SELECT COALESCE(SUM(amount_received), 0) FROM payments WHERE business_id = ?) AS received,
       (SELECT COALESCE(SUM(balance), 0) FROM payments WHERE business_id = ?) AS pending,
