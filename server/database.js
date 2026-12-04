@@ -120,8 +120,12 @@ async function initDb() {
   if (initPromise) return initPromise;
 
   initPromise = (async () => {
+    const distDir = path.dirname(require.resolve('sql.js'));
+    const wasmPath = path.join(distDir, 'sql-wasm.wasm');
+    const wasmBinary = fs.existsSync(wasmPath) ? fs.readFileSync(wasmPath) : undefined;
     const SQL = await initSqlJs({
-      locateFile: file => path.join(path.dirname(require.resolve('sql.js')), file)
+      ...(wasmBinary ? { wasmBinary } : {}),
+      locateFile: file => path.join(distDir, file)
     });
 
     const dbPath = getDbPath();
