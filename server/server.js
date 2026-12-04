@@ -2,7 +2,7 @@ require('dotenv').config();
 const path = require('path');
 const express = require('express');
 const session = require('express-session');
-const { getDb } = require('./database');
+const { initDb } = require('./database');
 const { ensureDemoBusinessSeeded } = require('./services/seedService');
 
 const authRoutes = require('./routes/auth');
@@ -22,9 +22,22 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 app.set('trust proxy', 1);
 
-// Initialize DB and seed realistic demo data on first launch
-getDb();
-ensureDemoBusinessSeeded();
+let readyPromise = null;
+function ensureReady() {
+  if (!readyPromise) {
+    readyPromise = initDb().then(() => ensureDemoBusinessSeeded());
+  }
+  return readyPromise;
+}
+
+app.use(async (req, res, next) => {
+  try {
+    await ensureReady();
+    next();
+  } catch (err) {
+    next(err);
+  }
+});
 
 app.use(express.json({ limit: '2mb' }));
 app.use(express.urlencoded({ extended: true }));
@@ -93,8 +106,10 @@ app.use((err, req, res, next) => {
 });
 
 if (require.main === module) {
-  app.listen(PORT, () => {
-    console.log(`PAYFLOW server running at http://localhost:${PORT}`);
+  ensureReady().then(() => {
+    app.listen(PORT, () => {
+      console.log(`PAYFLOW server running at http://localhost:${PORT}`);
+    });
   });
 }
 
