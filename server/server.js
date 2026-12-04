@@ -25,19 +25,15 @@ app.set('trust proxy', 1);
 let readyPromise = null;
 function ensureReady() {
   if (!readyPromise) {
-    readyPromise = initDb().then(() => ensureDemoBusinessSeeded());
+    readyPromise = initDb()
+      .then(() => ensureDemoBusinessSeeded())
+      .catch(err => {
+        readyPromise = null;
+        throw err;
+      });
   }
   return readyPromise;
 }
-
-app.use(async (req, res, next) => {
-  try {
-    await ensureReady();
-    next();
-  } catch (err) {
-    next(err);
-  }
-});
 
 app.use(express.json({ limit: '2mb' }));
 app.use(express.urlencoded({ extended: true }));
@@ -54,25 +50,16 @@ app.use(session({
 }));
 
 // Health check
-app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok', service: 'PAYFLOW', timestamp: new Date().toISOString() });
+app.get('/api/health', async (req, res) => {
+  try {
+    await ensureReady();
+    res.json({ status: 'ok', service: 'PAYFLOW', db: 'ready', timestamp: new Date().toISOString() });
+  } catch (err) {
+    res.status(500).json({ status: 'error', service: 'PAYFLOW', dbError: err.message });
+  }
 });
 
-// API Routes
-app.use('/api/auth', authRoutes);
-app.use('/api/dashboard', dashboardRoutes);
-app.use('/api/customers', customerRoutes);
-app.use('/api/payments', paymentRoutes);
-app.use('/api/reminders', reminderRoutes);
-app.use('/api/orders', orderRoutes);
-app.use('/api/bookings', bookingRoutes);
-app.use('/api/invoices', invoiceRoutes);
-app.use('/api/analytics', analyticsRoutes);
-app.use('/api/notifications', notificationRoutes);
-app.use('/api/admin', adminRoutes);
-app.use('/api/ai', aiRoutes);
-
-// Serve static frontend files (excluding server/, database/, node_modules/)
+// Serve static frontend files immediately without blocking on DB init
 const rootDir = path.join(__dirname, '..');
 app.use('/css', express.static(path.join(rootDir, 'css')));
 app.use('/js', express.static(path.join(rootDir, 'js')));
@@ -94,6 +81,30 @@ htmlPages.forEach(page => {
   });
 });
 
+// Initialize DB & demo seed for API routes
+app.use('/api', async (req, res, next) => {
+  try {
+    await ensureReady();
+    next();
+  } catch (err) {
+    next(err);
+  }
+});
+
+// API Routes
+app.use('/api/auth', authRoutes);
+app.use('/api/dashboard', dashboardRoutes);
+app.use('/api/customers', customerRoutes);
+app.use('/api/payments', paymentRoutes);
+app.use('/api/reminders', reminderRoutes);
+app.use('/api/orders', orderRoutes);
+app.use('/api/bookings', bookingRoutes);
+app.use('/api/invoices', invoiceRoutes);
+app.use('/api/analytics', analyticsRoutes);
+app.use('/api/notifications', notificationRoutes);
+app.use('/api/admin', adminRoutes);
+app.use('/api/ai', aiRoutes);
+
 // 404 handler for API
 app.use('/api/*', (req, res) => {
   res.status(404).json({ error: 'API endpoint not found.' });
@@ -102,7 +113,7 @@ app.use('/api/*', (req, res) => {
 // Global error handler
 app.use((err, req, res, next) => {
   console.error('Unhandled error:', err);
-  res.status(500).json({ error: 'Internal server error.' });
+  res.status(500).json({ error: 'Internal server error.', detail: err.message });
 });
 
 if (require.main === module) {
