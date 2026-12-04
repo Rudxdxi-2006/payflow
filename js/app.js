@@ -136,6 +136,7 @@ window.PAYFLOW = {
             <span>Role: ${this.escapeHtml(this.user.role)}</span>
           </div>
           <button id="logout-btn" class="btn btn-secondary btn-sm" style="width:100%;">Sign Out</button>
+          <div style="font-size:0.7rem;color:var(--text-muted);text-align:center;margin-top:8px;">Created by <strong style="color:var(--text-secondary);">RAO RUDRA</strong></div>
         </div>
       `;
     }
