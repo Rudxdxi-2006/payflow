@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Analytics & Reports — PAYFLOW</title>
+  <link rel="stylesheet" href="/css/style.css" />
+  <link rel="stylesheet" href="/css/dashboard.css" />
+  <link rel="stylesheet" href="/css/components.css" />
+  <link rel="stylesheet" href="/css/responsive.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <div class="app-layout">
+    <aside id="app-sidebar" class="sidebar"></aside>
+    <div class="main-area">
+      <header id="app-topbar" class="topbar"></header>
+      <main class="page-content">
+        <div class="page-header">
+          <div>
+            <h2>Analytics & Reports</h2>
+            <p style="color:var(--text-secondary);font-size:0.88rem;">Interactive business intelligence across payments, orders, bookings, and customer growth.</p>
+          </div>
+          <div class="toolbar-filters">
+            <select id="rep-range" class="form-control" style="width:auto;">
+              <option value="all">All Time</option>
+              <option value="daily">Daily Report</option>
+              <option value="weekly">Weekly Report</option>
+              <option value="monthly">Monthly Report</option>
+              <option value="custom">Custom Range</option>
+            </select>
+            <input id="rep-start" type="date" class="form-control" style="width:auto;display:none;" />
+            <input id="rep-end" type="date" class="form-control" style="width:auto;display:none;" />
+            <button id="rep-apply" class="btn btn-primary btn-sm" style="display:none;">Apply</button>
+            <a href="/api/payments/export/csv" class="btn btn-secondary btn-sm">Export Payments CSV</a>
+            <a href="/api/orders/export/csv" class="btn btn-secondary btn-sm">Export Orders CSV</a>
+          </div>
+        </div>
+
+        <div class="dashboard-grid-2">
+          <div class="panel-card glass">
+            <div class="panel-head"><h3>Monthly Revenue</h3></div>
+            <div class="chart-box"><canvas id="chart-monthly"></canvas></div>
+          </div>
+          <div class="panel-card glass">
+            <div class="panel-head"><h3>Paid vs Pending vs Overdue</h3></div>
+            <div class="chart-box"><canvas id="chart-paid-pending"></canvas></div>
+          </div>
+        </div>
+
+        <div class="dashboard-grid-2">
+          <div class="panel-card glass">
+            <div class="panel-head"><h3>Order Status Distribution</h3></div>
+            <div class="chart-box"><canvas id="chart-orders"></canvas></div>
+          </div>
+          <div class="panel-card glass">
+            <div class="panel-head"><h3>Booking Trends</h3></div>
+            <div class="chart-box"><canvas id="chart-bookings"></canvas></div>
+          </div>
+        </div>
+
+        <div class="dashboard-grid-2">
+          <div class="panel-card glass">
+            <div class="panel-head"><h3>Customer Growth</h3></div>
+            <div class="chart-box"><canvas id="chart-customers"></canvas></div>
+          </div>
+          <div class="panel-card glass">
+            <div class="panel-head"><h3>Top Outstanding Payments</h3></div>
+            <div id="outstanding-table" class="table-wrap"></div>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script src="/js/app.js"></script>
+  <script src="/js/analytics.js"></script>
+</body>
+</html>

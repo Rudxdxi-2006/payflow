@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Payment Reminders — PAYFLOW</title>
+  <link rel="stylesheet" href="/css/style.css" />
+  <link rel="stylesheet" href="/css/dashboard.css" />
+  <link rel="stylesheet" href="/css/components.css" />
+  <link rel="stylesheet" href="/css/responsive.css" />
+</head>
+<body>
+  <div class="app-layout">
+    <aside id="app-sidebar" class="sidebar"></aside>
+    <div class="main-area">
+      <header id="app-topbar" class="topbar"></header>
+      <main class="page-content">
+        <div class="page-header">
+          <div>
+            <h2>Automated Payment Reminders</h2>
+            <p style="color:var(--text-secondary);font-size:0.88rem;">Schedule reminders before, on, or after due dates with honest local simulation when external gateways are unconfigured.</p>
+          </div>
+          <button id="new-reminder-btn" class="btn btn-primary">+ Schedule Reminder</button>
+        </div>
+
+        <div id="channel-status-banner" class="panel-card glass" style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;"></div>
+
+        <div class="panel-card glass">
+          <div class="panel-head">
+            <h3>Reminder Schedule & History</h3>
+          </div>
+          <div id="reminders-table" class="table-wrap"></div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Create Reminder Modal -->
+  <div id="reminder-modal" class="modal-backdrop">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3>Schedule Payment Reminder</h3>
+        <button class="btn btn-ghost btn-sm" onclick="window.PAYFLOW.closeModal('reminder-modal')">✕</button>
+      </div>
+      <form id="reminder-form">
+        <div class="form-group">
+          <label>Select Unpaid / Pending Payment</label>
+          <select id="rem-payment" class="form-control" required></select>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Schedule Rule</label>
+            <select id="rem-rule" class="form-control">
+              <option value="7_days_before">7 days before due date</option>
+              <option value="3_days_before" selected>3 days before due date</option>
+              <option value="1_day_before">1 day before due date</option>
+              <option value="on_due_date">On the due date</option>
+              <option value="after_due_date">After the due date (Overdue)</option>
+              <option value="custom">Custom date</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Channel</label>
+            <select id="rem-channel" class="form-control">
+              <option value="in_app_simulation">Local In-App Simulation</option>
+              <option value="email">Email (SMTP)</option>
+              <option value="sms">SMS (Twilio)</option>
+              <option value="whatsapp">WhatsApp Business</option>
+            </select>
+          </div>
+        </div>
+        <div id="rem-custom-date-wrap" class="form-group" style="display:none;">
+          <label>Custom Scheduled Date</label>
+          <input id="rem-custom-date" type="date" class="form-control" />
+        </div>
+        <div class="form-group">
+          <label>Reminder Message</label>
+          <textarea id="rem-message" rows="3" class="form-control" required>Friendly reminder: Your payment is due soon. Please let us know if you have any questions.</textarea>
+        </div>
+        <button type="submit" class="btn btn-primary" style="width:100%;">Save Reminder</button>
+      </form>
+    </div>
+  </div>
+
+  <script src="/js/app.js"></script>
+  <script src="/js/reminders.js"></script>
+</body>
+</html>

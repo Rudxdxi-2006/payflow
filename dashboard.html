@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dashboard — PAYFLOW</title>
+  <link rel="stylesheet" href="/css/style.css" />
+  <link rel="stylesheet" href="/css/dashboard.css" />
+  <link rel="stylesheet" href="/css/components.css" />
+  <link rel="stylesheet" href="/css/responsive.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <div class="app-layout">
+    <aside id="app-sidebar" class="sidebar"></aside>
+    <div class="main-area">
+      <header id="app-topbar" class="topbar"></header>
+      <main class="page-content">
+        <div class="page-header">
+          <div>
+            <h2>Business Overview</h2>
+            <p style="color:var(--text-secondary);font-size:0.88rem;">Real-time metrics from your PAYFLOW database.</p>
+          </div>
+          <div class="toolbar-filters">
+            <select id="date-range-select" class="form-control" style="width:auto;">
+              <option value="all">All Time</option>
+              <option value="today">Today</option>
+              <option value="week">This Week</option>
+              <option value="month">This Month</option>
+              <option value="custom">Custom Range</option>
+            </select>
+            <input id="custom-start" type="date" class="form-control" style="width:auto;display:none;" />
+            <input id="custom-end" type="date" class="form-control" style="width:auto;display:none;" />
+            <button id="apply-range-btn" class="btn btn-primary btn-sm" style="display:none;">Apply</button>
+          </div>
+        </div>
+
+        <div id="demo-banner" class="glass" style="display:none;padding:12px 18px;border-radius:12px;margin-bottom:18px;border-color:rgba(245,158,11,0.4);justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+          <span style="font-size:0.86rem;color:#fde68a;">⚡ <strong>Demo Mode Active:</strong> You are viewing realistic sample data (12 customers, 20 payments, 15 orders, 12 bookings).</span>
+          <a href="/register.html" class="btn btn-secondary btn-sm">Create Your Own Workspace</a>
+        </div>
+
+        <!-- Top 6 Statistics -->
+        <section class="stats-grid">
+          <div class="stat-card glass">
+            <div class="stat-label">Total Revenue</div>
+            <div id="stat-revenue" class="stat-value gradient-text">$0.00</div>
+            <div class="stat-sub">Total billed amount</div>
+          </div>
+          <div class="stat-card glass">
+            <div class="stat-label">Amount Received</div>
+            <div id="stat-received" class="stat-value" style="color:var(--success);">$0.00</div>
+            <div class="stat-sub">Collected payments</div>
+          </div>
+          <div class="stat-card glass">
+            <div class="stat-label">Pending Payments</div>
+            <div id="stat-pending" class="stat-value" style="color:var(--warning);">$0.00</div>
+            <div class="stat-sub">Remaining balance</div>
+          </div>
+          <div class="stat-card glass">
+            <div class="stat-label">Total Orders</div>
+            <div id="stat-orders" class="stat-value">0</div>
+            <div class="stat-sub">Orders in selected range</div>
+          </div>
+          <div class="stat-card glass">
+            <div class="stat-label">Active Bookings</div>
+            <div id="stat-active-bookings" class="stat-value" style="color:var(--info);">0</div>
+            <div class="stat-sub">Non-cancelled bookings</div>
+          </div>
+          <div class="stat-card glass">
+            <div class="stat-label">Upcoming Appointments</div>
+            <div id="stat-upcoming" class="stat-value" style="color:var(--accent-purple);">0</div>
+            <div class="stat-sub">Scheduled from today</div>
+          </div>
+        </section>
+
+        <!-- Revenue Chart & Pending Payments -->
+        <div class="dashboard-grid-2">
+          <div class="panel-card glass">
+            <div class="panel-head">
+              <h3>Revenue Overview</h3>
+              <a href="/analytics.html" class="btn btn-ghost btn-sm">Full Analytics →</a>
+            </div>
+            <div class="chart-box">
+              <canvas id="revenue-chart"></canvas>
+            </div>
+          </div>
+
+          <div class="panel-card glass">
+            <div class="panel-head">
+              <h3>Pending & Overdue Dues</h3>
+              <a href="/payments.html" class="btn btn-ghost btn-sm">View All →</a>
+            </div>
+            <div id="pending-list" class="table-wrap"></div>
+          </div>
+        </div>
+
+        <!-- Recent Transactions, Upcoming Bookings, Recent Orders -->
+        <div class="dashboard-grid-2">
+          <div class="panel-card glass">
+            <div class="panel-head">
+              <h3>Recent Transactions</h3>
+              <a href="/payments.html" class="btn btn-ghost btn-sm">Manage →</a>
+            </div>
+            <div id="recent-transactions" class="table-wrap"></div>
+          </div>
+
+          <div class="panel-card glass">
+            <div class="panel-head">
+              <h3>Upcoming Bookings</h3>
+              <a href="/bookings.html" class="btn btn-ghost btn-sm">Calendar →</a>
+            </div>
+            <div id="upcoming-bookings" class="table-wrap"></div>
+          </div>
+        </div>
+
+        <div class="panel-card glass">
+          <div class="panel-head">
+            <h3>Recent Orders</h3>
+            <a href="/orders.html" class="btn btn-ghost btn-sm">All Orders →</a>
+          </div>
+          <div id="recent-orders" class="table-wrap"></div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script src="/js/app.js"></script>
+  <script src="/js/dashboard.js"></script>
+</body>
+</html>

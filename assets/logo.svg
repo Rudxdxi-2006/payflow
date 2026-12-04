@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="pfGrad" x1="0" y1="0" x2="128" y2="128" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#8b5cf6"/>
+      <stop offset="55%" stop-color="#3b82f6"/>
+      <stop offset="100%" stop-color="#06b6d4"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="url(#pfGrad)"/>
+  <path d="M42 94V34H69C82.2548 34 91 41.8 91 53.5C91 65.2 82.2548 73 69 73H56V94H42ZM56 60.5H68C74.2 60.5 77.5 57.6 77.5 53.5C77.5 49.4 74.2 46.5 68 46.5H56V60.5Z" fill="white"/>
+</svg>

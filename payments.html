@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Payments — PAYFLOW</title>
+  <link rel="stylesheet" href="/css/style.css" />
+  <link rel="stylesheet" href="/css/dashboard.css" />
+  <link rel="stylesheet" href="/css/components.css" />
+  <link rel="stylesheet" href="/css/responsive.css" />
+</head>
+<body>
+  <div class="app-layout">
+    <aside id="app-sidebar" class="sidebar"></aside>
+    <div class="main-area">
+      <header id="app-topbar" class="topbar"></header>
+      <main class="page-content">
+        <div class="page-header">
+          <div>
+            <h2>Payment Management</h2>
+            <p style="color:var(--text-secondary);font-size:0.88rem;">Track dues, record partial or full payments, and export transaction ledgers.</p>
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;">
+            <a href="/api/payments/export/csv" class="btn btn-secondary">Export CSV</a>
+            <button id="new-payment-btn" class="btn btn-primary">+ New Payment Record</button>
+          </div>
+        </div>
+
+        <section class="stats-grid">
+          <div class="stat-card glass"><div class="stat-label">Total Billed</div><div id="sum-billed" class="stat-value">$0.00</div></div>
+          <div class="stat-card glass"><div class="stat-label">Total Received</div><div id="sum-received" class="stat-value" style="color:var(--success);">$0.00</div></div>
+          <div class="stat-card glass"><div class="stat-label">Remaining Balance</div><div id="sum-pending" class="stat-value" style="color:var(--warning);">$0.00</div></div>
+          <div class="stat-card glass"><div class="stat-label">Overdue Balance</div><div id="sum-overdue" class="stat-value" style="color:var(--danger);">$0.00</div></div>
+        </section>
+
+        <div class="panel-card glass">
+          <div class="toolbar">
+            <div class="toolbar-filters">
+              <input id="pay-search" class="form-control" style="width:240px;" placeholder="Search customer or TXN ID..." />
+              <select id="pay-status-filter" class="form-control" style="width:auto;">
+                <option value="">All Statuses</option>
+                <option value="Paid">Paid</option>
+                <option value="Pending">Pending</option>
+                <option value="Partially Paid">Partially Paid</option>
+                <option value="Overdue">Overdue</option>
+              </select>
+            </div>
+            <small style="color:var(--text-muted);">Note: Card numbers & CVVs are never stored.</small>
+          </div>
+          <div id="payments-table" class="table-wrap"></div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Create Payment Modal -->
+  <div id="payment-modal" class="modal-backdrop">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3>Add Payment Record</h3>
+        <button class="btn btn-ghost btn-sm" onclick="window.PAYFLOW.closeModal('payment-modal')">✕</button>
+      </div>
+      <form id="payment-form">
+        <div class="form-group">
+          <label>Customer</label>
+          <select id="pay-customer" class="form-control" required></select>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Total Amount</label>
+            <input id="pay-amount" type="number" step="0.01" min="0.01" class="form-control" required />
+          </div>
+          <div class="form-group">
+            <label>Initial Amount Received</label>
+            <input id="pay-received" type="number" step="0.01" min="0" value="0" class="form-control" />
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Due Date</label>
+            <input id="pay-due" type="date" class="form-control" required />
+          </div>
+          <div class="form-group">
+            <label>Payment Method</label>
+            <select id="pay-method" class="form-control">
+              <option value="Bank Transfer">Bank Transfer</option>
+              <option value="UPI">UPI</option>
+              <option value="Cash">Cash</option>
+              <option value="Card Gateway">Card Gateway</option>
+              <option value="Cheque">Cheque</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Description</label>
+          <input id="pay-desc" class="form-control" placeholder="Invoice / Service description" />
+        </div>
+        <button type="submit" class="btn btn-primary" style="width:100%;">Save Payment Record</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Record Partial/Full Payment Modal -->
+  <div id="record-modal" class="modal-backdrop">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3>Record Payment</h3>
+        <button class="btn btn-ghost btn-sm" onclick="window.PAYFLOW.closeModal('record-modal')">✕</button>
+      </div>
+      <form id="record-form">
+        <input type="hidden" id="rec-id" />
+        <p id="rec-info" style="margin-bottom:14px;color:var(--text-secondary);font-size:0.9rem;"></p>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Amount Received Now</label>
+            <input id="rec-amount" type="number" step="0.01" min="0.01" class="form-control" required />
+          </div>
+          <div class="form-group">
+            <label>Method</label>
+            <select id="rec-method" class="form-control">
+              <option value="Bank Transfer">Bank Transfer</option>
+              <option value="UPI">UPI</option>
+              <option value="Cash">Cash</option>
+              <option value="Card Gateway">Card Gateway</option>
+            </select>
+          </div>
+        </div>
+        <button type="submit" class="btn btn-primary" style="width:100%;">Apply Payment</button>
+      </form>
+    </div>
+  </div>
+
+  <script src="/js/app.js"></script>
+  <script src="/js/payments.js"></script>
+</body>
+</html>
